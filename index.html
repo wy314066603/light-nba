@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<!--
+  Light NBA — 轻量 NBA 比分与数据 (单文件版)
+  · 数据来源: ESPN 公开接口 (site.api.espn.com)，本项目与 ESPN / NBA 无任何官方关联
+  · 用途: 仅供个人学习交流，请勿用于商业用途；接口若变更导致数据不可用，恕不保证维护
+  · 球员中文译名参考: 虎扑球员库及主流媒体通行译法；球队 logo 版权归 NBA 及各球队所有
+  · 开源协议: MIT License，可自由传播与修改
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1c22">
+<title>NBA 比分</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1c1e24; --muted: #7a7f8c;
+    --accent: #e8590c; --line: #e8e9ee; --live: #e03131; --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161b; --card:#1e2128; --text:#eceef2; --muted:#8b909c; --line:#2c3038; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    padding-bottom: 40px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 12px; }
+
+  /* 日期栏 */
+  .datebar {
+    position: sticky; top: 0; z-index: 10; background: var(--bg);
+    padding: 10px 0 8px; display: flex; align-items: center; gap: 8px;
+  }
+  .datebar button {
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    border-radius: 10px; padding: 7px 12px; font-size: 15px; cursor: pointer;
+  }
+  .datebar button:active { transform: scale(.96); }
+  .datebar .cur {
+    flex: 1; text-align: center; font-size: 17px; font-weight: 600; cursor: pointer;
+    padding: 7px 0; border-radius: 10px; background: var(--card); border: 1px solid var(--line);
+  }
+  #dateInput { position: absolute; opacity: 0; pointer-events: none; }
+
+  /* 比赛卡片 */
+  .game {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    margin-bottom: 10px; padding: 12px 14px; cursor: pointer;
+  }
+  .game:active { background: var(--line); }
+  .game .row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .game .row.win .tname, .game .row.win .score { font-weight: 700; }
+  .game .row.lose { opacity: .78; }
+  .logo { width: 30px; height: 30px; object-fit: contain; flex: none; }
+  .no-logo { width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--line); }
+  .tname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec { font-size: 12px; color: var(--muted); margin-left: 4px; }
+  .score { font-size: 17px; font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
+  .gstatus {
+    margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; color: var(--muted);
+  }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--line); color: var(--muted); }
+  .tag.live { background: var(--live); color: #fff; }
+  .tag.final { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+  .arrow { color: var(--muted); font-size: 13px; }
+  .msg { text-align: center; color: var(--muted); padding: 48px 20px; }
+
+  /* 详情页 */
+  .detail-head {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 14px 12px; margin-top: 12px; text-align: center;
+  }
+  .dh-vs { display: flex; align-items: center; justify-content: center; gap: 16px; }
+  .dh-team { flex: 1; min-width: 0; }
+  .dh-team .name { font-size: 15px; margin-top: 4px; }
+  .dh-logo { width: 52px; height: 52px; object-fit: contain; }
+  .dh-score { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 2px; }
+  .dh-score span.win { color: var(--accent); }
+  .dh-sub { margin-top: 8px; font-size: 13px; color: var(--muted); }
+
+  .section { margin-top: 16px; }
+  .section h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 13px; }
+  th, td { padding: 7px 6px; text-align: center; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  thead th { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--bg); }
+  td:first-child, th:first-child { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  tr.total td { font-weight: 700; border-top: 1px solid var(--text); background: var(--bg); }
+  .starter-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 5px; vertical-align: middle; }
+  .dnp { color: var(--muted); font-size: 12px; }
+  .en { display: block; font-size: 11px; color: var(--muted); line-height: 1.2; }
+
+  /* 球员表: 双向滚动 + 首列/表头冻结 */
+  .tscroll {
+    overflow: auto; -webkit-overflow-scrolling: touch;
+    max-height: 70vh; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--card);
+  }
+  .tscroll table { width: max-content; min-width: 100%; border: none; border-radius: 0; overflow: visible; border-collapse: separate; border-spacing: 0; }
+  .tscroll thead th { position: sticky; top: 0; z-index: 1; }
+  .tscroll td:first-child, .tscroll th:first-child { position: sticky; left: 0; z-index: 2; }
+  .tscroll td:first-child { background: var(--card); box-shadow: 2px 0 5px rgba(0,0,0,.08); }
+  .tscroll thead th:first-child { z-index: 3; background: var(--bg); box-shadow: 2px 0 5px rgba(0,0,0,.08); }
+  .tscroll tr.total td:first-child { background: var(--bg); }
+  .qw { color: var(--accent); font-weight: 700; }
+  .tlogo { width: 20px; height: 20px; object-fit: contain; vertical-align: -4px; margin-right: 4px; }
+
+  /* 双队 Tab 切换 */
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  .tabbtn {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 8px 0; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--muted); font-size: 15px; cursor: pointer;
+  }
+  .tabbtn.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .tabbtn img { width: 22px; height: 22px; object-fit: contain; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  .back {
+    display: inline-block; margin-top: 14px; color: var(--accent); text-decoration: none;
+    font-size: 15px; padding: 4px 0;
+  }
+  .footer-tip { text-align: center; color: var(--muted); font-size: 12px; padding: 28px 16px 0; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+"use strict";
+
+/* ---------- 常量 ---------- */
+const API_SB  = d => `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${d}`;
+const API_BX  = id => `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${id}`;
+
+const CN = {
+  ATL:"老鹰",BOS:"凯尔特人",BKN:"篮网",CHA:"黄蜂",CHI:"公牛",CLE:"骑士",DAL:"独行侠",
+  DEN:"掘金",DET:"活塞",GS:"勇士",GSW:"勇士",HOU:"火箭",IND:"步行者",LAC:"快船",LAL:"湖人",
+  MEM:"灰熊",MIA:"热火",MIL:"雄鹿",MIN:"森林狼",NO:"鹈鹕",NOP:"鹈鹕",NY:"尼克斯",NYK:"尼克斯",
+  OKC:"雷霆",ORL:"魔术",PHI:"76人",PHX:"太阳",POR:"开拓者",SAC:"国王",SA:"马刺",SAS:"马刺",
+  TOR:"猛龙",UTA:"爵士",UTAH:"爵士",WAS:"奇才"
+};
+const WEEK = ["周日","周一","周二","周三","周四","周五","周六"];
+const P_COLS = [["MIN","时间"],["PTS","得分"],["REB","篮板"],["AST","助攻"],
+  ["FG","投篮"],["3PT","三分"],["FT","罚球"],["STL","抢断"],["BLK","盖帽"],["TO","失误"],["+/-","+/-"]];
+const T_COLS = [["FG","投篮"],["3PT","三分"],["FT","罚球"],["Rebounds","篮板"],
+  ["Offensive Rebounds","前场板"],["Defensive Rebounds","后场板"],["Assists","助攻"],
+  ["Steals","抢断"],["Blocks","盖帽"],["Turnovers","失误"],["Fast Break Points","快攻得分"],
+  ["Points in Paint","内线得分"],["Largest Lead","最大领先"],["Fouls","犯规"]];
+
+/* ---------- 球员中文名 ---------- */
+function normName(n) {
+  return (n || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[.'’`-]/g, "")
+    .replace(/\s+/g, " ").trim()
+    .replace(/\s(jr|sr|ii|iii|iv|v)$/i, "")
+    .replace(/\s+/g, "");
+}
+function pName(en) { return PN[normName(en)] || null; }
+
+// 球员名字典（按人索引，与球队无关，交易不影响；未收录的显示英文名）
+const PN = {
+nickeilalexanderwalker:"亚历山大-沃克",rafaelcastro:"卡斯特罗",dysondaniels:"丹尼尔斯",
+rayjdennis:"丹尼斯",luguentzdort:"多尔特",zubyejiofor:"埃吉奥福",
+dorianfinneysmith:"芬尼-史密斯",kingstonflemings:"弗莱明斯",mouhamedgueye:"盖伊",
+jalenjohnson:"约翰逊",coreykispert:"基斯珀特",jocklandale:"兰代尔",
+cjmccollum:"麦科勒姆",asanewell:"纽厄尔",onyekaokongwu:"奥孔古",
+henriveesaar:"维萨尔",aaronwiggins:"威金斯",jalenwilson:"威尔逊",
+devincarter:"卡特",chriscenac:"瑟纳克",mikeconley:"康利",
+lukagarza:"加尔扎",paulgeorge:"乔治",hugogonzalez:"冈萨雷斯",
+ronharper:"哈珀",samhauser:"豪泽",dillonmitchell:"米切尔",
+paytonpritchard:"普里查德",neemiasqueta:"克塔",mitchellrobinson:"罗宾逊",
+baylorscheierman:"沙伊尔曼",jaysontatum:"塔图姆",jordanwalsh:"沃尔什",
+derrickwhite:"怀特",amariwilliams:"威廉姆斯",
+tylerbilodeau:"比洛多",mikelbrown:"布朗",noahclowney:"克劳尼",
+egordemin:"杰明",keonellis:"埃利斯",joshuajefferson:"杰斐逊",
+chaneyjohnson:"约翰逊",terancemann:"曼",joshminott:"米诺特",
+grantnelson:"尼尔森",michaelporter:"波特",drakepowell:"鲍威尔",
+juliusrandle:"兰德尔",bensaraf:"萨拉夫",dayronsharpe:"夏普",
+nolantraore:"特拉奥雷",moritzwagner:"瓦格纳",dannywolf:"沃尔夫",
+michaelajayi:"阿贾伊",graysonallen:"阿伦",christiananderson:"安德森",
+kylanboswell:"博斯韦尔",moussadiabate:"迪亚巴特",pjhall:"霍尔",
+sionjames:"詹姆斯",ryankalkbrenner:"卡尔克布伦纳",konknueppel:"克努佩尔",
+liammcneeley:"麦克尼利",brandonmiller:"米勒",royceoneale:"奥尼尔",
+nazreid:"里德",tidjanesalaun:"萨隆",dennisschroder:"施罗德",
+hannessteinbach:"施泰因巴赫",cobywhite:"怀特",grantwilliams:"威廉姆斯",
+tobeawaka:"阿瓦卡",matasbuzelis:"布泽利斯",nicclaxton:"克拉克斯顿",
+zachcollins:"科林斯",noaessengue:"埃桑格",joshgiddey:"吉迪",
+jordanhawkins:"霍金斯",buddyhield:"希尔德",trejones:"琼斯",
+leonardmiller:"米勒",isaacokoro:"奥科罗",normanpowell:"鲍威尔",
+orlandorobinson:"罗宾逊",jaylinsellers:"塞勒斯",jalensmith:"史密斯",
+dailynswain:"斯温",patrickwilliams:"威廉姆斯",calebwilson:"威尔逊",
+jarrettallen:"阿伦",zackaustin:"奥斯汀",thomasbryant:"布莱恩特",
+khalifadiop:"迪奥普",jamesharden:"哈登",mariohezonja:"海佐尼亚",
+sammerrill:"梅里尔",rileyminix:"米尼克斯",donovanmitchell:"米切尔",
+evanmobley:"莫布利",norchadomier:"奥米尔",craigporter:"波特",
+tyreseproctor:"普罗克特",meleekthomas:"托马斯",naeqwantomlin:"汤姆林",
+jaylontyson:"泰森",ernestudeh:"乌德",peytonwatson:"沃森",
+santialdama:"阿尔达马",tarikbiberovic:"比贝罗维奇",maxchristie:"克里斯蒂",
+moussacisse:"西塞",walterclayton:"克莱顿",sergiodelarrea:"拉雷亚",
+cooperflagg:"弗拉格",danielgafford:"加福德",jetthoward:"霍华德",
+kyrieirving:"欧文",morezjohnson:"约翰逊",tobilawal:"拉瓦尔",
+derecklively:"莱夫利",najimarshall:"马绍尔",calebmartin:"马丁",
+zaccharierisacher:"里萨谢",marcussasser:"萨瑟",pjwashington:"华盛顿",
+marvinbagley:"巴格利",christianbraun:"布劳恩",trevonbrazile:"布拉齐尔",
+demarderozan:"德罗赞",alphadiallo:"迪亚洛",aarongordon:"戈登",
+daronholmes:"霍姆斯",brycehopkins:"霍普金斯",cameronjohnson:"约翰逊",
+nikolajokic:"约基奇",spencerjones:"斯宾塞·琼斯",tyusjones:"泰厄斯·琼斯",
+jamalmurray:"穆雷",ryannembhard:"内姆布哈德",zekennaji:"纳吉",
+julianstrawther:"斯特劳瑟",camwhitmore:"惠特莫尔",
+johncollins:"科林斯",cadecunningham:"坎宁安",jalenduren:"杜伦",
+javontegreen:"格林",elijahharkless:"哈克利斯",ronaldholland:"霍兰德",
+kevinhuerter:"赫尔特",danissjenkins:"詹金斯",isaiahjoe:"乔",
+isaacjones:"琼斯",chazlanier:"拉尼尔",ebukaokorie:"奥科里",
+ugonnaonyenso:"奥尼恩索",taureanprince:"普林斯",paulreed:"里德",
+duncanrobinson:"邓罗",tolusmith:"史密斯",ausarthompson:"奥萨尔",
+charlesbassey:"巴锡",jimmybutler:"巴特勒",ljcryer:"克赖尔",
+stephencurry:"库里",draymondgreen:"格林",alhorford:"霍福德",
+grahamike:"艾克",yaxellendeborg:"伦德博格",malevyleons:"莱昂斯",
+deanthonymelton:"梅尔顿",mosesmoody:"穆迪",georgesniang:"尼昂",
+garypayton:"佩顿",brandinpodziemski:"波杰",kristapsporzingis:"波尔津吉斯",
+willrichard:"理查德",guisantos:"桑托斯",brandonwilliams:"威廉姆斯",
+stevenadams:"亚当斯",bogdanbogdanovic:"博格丹",clintcapela:"卡佩拉",
+quadircopeland:"科普兰",isaiahcrawford:"克劳福德",kevindurant:"杜兰特",
+tarieason:"伊森",julianphillips:"菲利普斯",alperensengun:"申京",
+reedsheppard:"谢泼德",marcussmart:"斯马特",jabarismith:"史密斯",
+jaeseantate:"泰特",amenthompson:"阿门",brucethornton:"桑顿",
+oscartshiebwe:"齐布韦",fredvanvleet:"范弗利特",
+kobebrown:"布朗",johnnyfurphy:"弗菲",tyresehaliburton:"哈利伯顿",
+jayhuff:"胡夫",quentonjackson:"杰克逊",tjmcconnell:"麦康奈尔",
+larrynance:"南斯",andrewnembhard:"内姆布哈德",aaronnesmith:"内史密斯",
+kellyoubre:"乌布雷",bensheppard:"谢泼德",pascalsiakam:"西亚卡姆",
+jalenslawson:"斯劳森",bradensmith:"史密斯",obitoppin:"托平",
+jaracewalker:"沃克",ivicazubac:"祖巴茨",
+bradleybeal:"比尔",camchristie:"克里斯蒂",gradeydick:"迪克",
+krisdunn:"邓恩",dariusgarland:"加兰",ruihachimura:"八村",
+brandoningram:"英格拉姆",isaiahjackson:"杰克逊",derrickjones:"琼斯",
+brooklopez:"洛佩斯",nickmartinelli:"马丁内利",babamiller:"巴巴·米勒",
+jordanmiller:"乔丹·米勒",yanickonanniederhauser:"尼德豪泽",jalenpickett:"皮克特",
+kobesanders:"桑德斯",maxstrus:"斯特鲁斯",keatonwagler:"瓦格勒",
+blakewesley:"韦斯利",
+cameroncarr:"卡尔",carsoncooper:"库珀",lukadoncic:"东契奇",
+quentingrimes:"格莱姆斯",jadenhardy:"哈迪",bronnyjames:"布朗尼",
+arthurkaluma:"卡鲁玛",walkerkessler:"凯斯勒",jakelaravia:"拉拉维亚",
+kevonlooney:"卢尼",sandromamukelashvili:"马穆",chrismanon:"马尼翁",
+akokereke:"奥克雷克",austinreaves:"里夫斯",collinsexton:"塞克斯顿",
+adouthiero:"蒂耶罗",matissethybulle:"赛布尔",jarredvanderbilt:"范德比尔特",
+ziairewilliams:"威廉姆斯",
+cameronboozer:"布泽尔",cedriccoward:"考沃德",zachedey:"埃迪",
+jeramigrant:"格兰特",taylorhendricks:"亨德里克斯",ggjackson:"GG",
+tyjerome:"杰罗姆",karimlopez:"洛佩兹",lawsonlovering:"拉夫林",
+jahmaimashack:"马沙克",krismurray:"穆雷",scottypippen:"皮蓬",
+quintenpost:"波斯特",oliviermaxenceprosper:"普罗斯珀",richiesaunders:"桑德斯",
+javonsmall:"斯莫尔",camspencer:"斯宾塞",isaiahstewart:"斯图尔特",
+jaylenwells:"威尔斯",
+bamadebayo:"阿德巴约",giannisantetokounmpo:"字母哥",ryanconwell:"康威尔",
+tredonaldson:"唐纳森",simonefontecchio:"丰泰基奥",myrongardner:"加德纳",
+vladislavgoldin:"戈尔金",timhardaway:"哈达威",keshadjohnson:"约翰逊",
+nikolajovic:"约维奇",pellelarsson:"拉尔松",davionmitchell:"米切尔",
+bobbyportis:"波蒂斯",nickrichards:"理查兹",drusmith:"史密斯",
+klaythompson:"汤普森",andrewwiggins:"威金斯",
+nateament:"阿门特",braydenburries:"伯里斯",ousmanedieng:"迪昂",
+ajgreen:"AJ·格林",tylerherro:"希罗",kasparasjakucionis:"雅库乔尼斯",
+jaimejaquez:"哈克斯",kamjones:"琼斯",kylekuzma:"库兹马",
+carislevert:"勒韦尔",bogoljubmarkovic:"马尔科维奇",petenance:"南斯",
+ryanrollins:"罗林斯",cormacryan:"瑞安",jerichosims:"西姆斯",
+garytrent:"特伦特",mylesturner:"特纳",kelelware:"韦尔",
+lameloball:"鲍尔",joanberinger:"贝兰热",johnibroome:"布鲁姆",
+jaylenclark:"克拉克",dontedivincenzo:"迪文琴佐",ayodosunmu:"多森姆",
+anthonyedwards:"爱德华兹",isaiahevans:"埃文斯",rudygobert:"戈贝尔",
+boneshyland:"海兰德",jonathankuminga:"库明加",treylyles:"莱尔斯",
+jadenmcdaniels:"麦克丹尼尔斯",zyonpullin:"普林",terrenceshannon:"香农",
+codywilliams:"威廉姆斯",roccozikarsky:"齐卡尔斯基",
+saddiqbey:"贝",malikdia:"迪亚",jeremiahfears:"费尔斯",
+ajjohnson:"AJ·约翰逊",herbertjones:"琼斯",deandrejordan:"乔丹",
+bennedictmathurin:"马瑟林",karlomatkovic:"马特科维奇",brycemcgowens:"麦高文斯",
+yvesmissi:"米西",treymurphy:"墨菲",dejountemurray:"穆雷",
+jaronpierre:"皮埃尔",jordanpoole:"普尔",derikqueen:"奎因",
+julianreese:"里斯",trendonwatford:"沃特福德",zionwilliamson:"锡安",
+jadenakins:"埃金斯",josealvarado:"阿尔瓦拉多",oganunoby:"阿努诺比",
+mikalbridges:"布里奇斯",jalenbrunson:"布伦森",jordanclarkson:"克拉克森",
+pacomedadiet:"达迪耶",mohameddiawara:"迪亚瓦拉",andredrummond:"德拉蒙德",
+joshhart:"哈特",daltonknecht:"克内克特",tylerkolek:"科莱克",
+milesmcbride:"麦克布莱德",tylernickel:"尼克尔",landryshamet:"沙梅特",
+karlanthonytowns:"唐斯",jameswiseman:"怀斯曼",
+brooksbarnhizer:"巴恩海泽",alexcaruso:"卡鲁索",niqueclifford:"克利福德",
+joshdix:"迪克斯",shaigilgeousalexander:"SGA",isaiahhartenstein:"哈滕",
+chetholmgren:"霍姆格伦",adaymara:"马拉",jaredmccain:"麦凯恩",
+ajaymitchell:"米切尔",micahpeavy:"皮维",thomassorber:"索贝尔",
+bennettstirtz:"斯特茨",nikolatopic:"托皮奇",casonwallace:"华莱士",
+jalenwilliams:"杰威",jaylinwilliams:"杰林威",kenrichwilliams:"肯威",
+paolobanchero:"班凯罗",desmondbane:"贝恩",gogabitadze:"比塔泽",
+anthonyblack:"布莱克",jamalcain:"凯恩",jevoncarter:"杰文·卡特",
+wendellcarter:"温德尔·卡特",colincastleton:"卡斯尔顿",tristandasilva:"达席尔瓦",
+jonathanisaac:"艾萨克",alexmorales:"莫拉莱斯",izaiyahnelson:"尼尔森",
+noahpenda:"彭达",kevinporter:"波特",jaserichardson:"理查德森",
+jalensuggs:"萨格斯",nikolavucevic:"武切维奇",franzwagner:"瓦格纳",
+dominickbarlow:"巴洛",adembona:"博纳",jaylenbrown:"布朗",
+kentaviouscaldwellpope:"波普",vjedgecombe:"埃奇科姆",
+justinedwards:"爱德华兹",joelembiid:"恩比德",tackofall:"法尔",
+arielhukporti:"胡克波尔蒂",lebronjames:"詹姆斯",caleblove:"乐福",
+tyresemaxey:"马克西",labaronphilon:"菲隆",rayanrupert:"吕佩尔",
+anferneesimons:"西蒙斯",deanwade:"韦德",jabariwalker:"沃克",
+devinbooker:"布克",jamareebouyea:"布耶",milesbridges:"布里奇斯",
+dillonbrooks:"布鲁克斯",ryandunn:"邓恩",rasheerfleming:"弗莱明",
+collingillespie:"吉莱斯皮",jordangoodwin:"古德温",jalengreen:"格林",
+osoighodaro:"伊戈达罗",lukekennard:"肯纳德",khamanmaluach:"马卢阿奇",
+koapeat:"皮特",duopreath:"里斯",patspencer:"斯宾塞",
+drewtimme:"蒂米",markwilliams:"威廉姆斯",
+deniavdija:"阿夫迪亚",toumanicamara:"卡马拉",brandencarlson:"卡尔森",
+sidycissoko:"西索科",donovanclingan:"克林根",yanghansen:"杨瀚森",
+scoothenderson:"亨德森",jrueholiday:"霍勒迪",jaysonkent:"肯特",
+vitkrejci:"克雷伊奇",damianlillard:"利拉德",jamorant:"莫兰特",
+micahpotter:"波特",shaedonsharpe:"夏普",johntonje:"汤杰",
+robertwilliams:"威廉姆斯",chrisyoungblood:"扬布拉德",
+preciousachiuwa:"阿丘瓦",dariusacuff:"阿卡夫",leakyblack:"布莱克",
+dylancardwell:"卡德韦尔",deandrehunter:"亨特",alexkaraban:"卡拉班",
+zachlavine:"拉文",jonathanmogbo:"莫格博",malikmonk:"蒙克",
+keeganmurray:"穆雷",seanpedulla:"佩杜拉",daeqwonplowden:"普劳登",
+masonplumlee:"普拉姆利",maximeraynaud:"雷诺",domantassabonis:"萨博尼斯",
+emanuelsharp:"夏普",bensimmons:"西蒙斯",gabevincent:"文森特",
+harrisonbarnes:"巴恩斯",maliqbrown:"布朗",carterbryant:"布莱恩特",
+stephoncastle:"卡斯尔",julianchampagnie:"尚帕尼",deaaronfox:"福克斯",
+jakobigillespie:"吉莱斯皮",dylanharper:"哈珀",tobiasharris:"哈里斯",
+keldonjohnson:"约翰逊",davidjonesgarcia:"琼斯",lukekornet:"科内特",
+jordanmclaughlin:"麦克劳克林",jaydenquaintance:"奎因坦斯",tarrisreed:"里德",
+devinvassell:"瓦塞尔",victorwembanyama:"文班亚马",
+kyleanderson:"李凯尔",scottiebarnes:"巴恩斯",rjbarrett:"巴雷特",
+jamisonbattle:"巴特尔",natebittle:"比特",jadenbradley:"布拉德利",
+allengraves:"格雷夫斯",traycejacksondavis:"杰克逊-戴维斯",kawhileonard:"伦纳德",
+alijahmartin:"马丁",kevinmccullar:"麦卡勒",collinmurrayboyles:"默里-博伊斯",
+jakobpoeltl:"珀尔特尔",immanuelquickley:"奎克利",jamalshead:"谢德",
+malachismith:"史密斯",jakobewalter:"沃尔特",
+jonasaidoo:"艾杜",acebailey:"贝利",mobamba:"班巴",
+kobebufkin:"巴夫金",isaiahcollier:"科利尔",kylefilipowski:"菲利波夫斯基",
+keyontegeorge:"乔治",joshgreen:"格林",jaxsonhayes:"海斯",
+harrisoningram:"英格拉姆",jarenjackson:"3J",laurimarkkanen:"马尔卡宁",
+svimykhailiuk:"米哈伊柳克",jusufnurkic:"努尔基奇",joshokogie:"奥科吉",
+darrynpeterson:"彼得森",bricesensabaugh:"森萨博",camthomas:"托马斯",
+deandreayton:"艾顿",reecebeekman:"比克曼",bubcarrington:"卡林顿",
+justinchampagnie:"尚帕尼",bilalcoulibaly:"库利巴利",anthonydavis:"戴维斯",
+ajdybantsa:"迪班萨",kyshawngeorge:"乔治",anthonygill:"吉尔",
+trejohnson:"约翰逊",tremann:"曼",khrismiddleton:"米德尔顿",
+felixokpara:"奥克帕拉",willriley:"莱利",alexsarr:"萨尔",
+tristanvukcevic:"武克切维奇",jamirwatkins:"沃特金斯",traeyoung:"特雷·杨"
+};
+
+/* ---------- 工具 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function bjToday() { return new Date(Date.now() + 8*3600e3).toISOString().slice(0,10); }
+function espnDate(bj) {
+  return new Date(new Date(bj + "T00:00:00Z").getTime() - 86400e3)
+    .toISOString().slice(0,10).replace(/-/g,"");
+}
+function fmtDateLabel(bj) {
+  const d = new Date(bj + "T00:00:00Z");
+  return `${d.getUTCMonth()+1}月${d.getUTCDate()}日 ${WEEK[d.getUTCDay()]}`;
+}
+function bjTime(iso) { return new Date(new Date(iso).getTime() + 8*3600e3).toISOString().slice(11,16); }
+function teamCN(abbr, fallback) { return CN[abbr] || fallback || abbr; }
+
+async function getJSON(url, timeout = 15000) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
+  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error("HTTP " + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+
+/* ---------- 缓存 ---------- */
+const Cache = {
+  set(key, val) {
+    try {
+      localStorage.setItem("nba:" + key, JSON.stringify({ t: Date.now(), val }));
+      this._prune();
+    } catch (e) {}
+  },
+  get(key, ttlMs) {
+    try {
+      const raw = localStorage.getItem("nba:" + key); if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (ttlMs && Date.now() - o.t > ttlMs) return null;
+      return o.val;
+    } catch (e) { return null; }
+  },
+  _prune() {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("nba:")) {
+          try { keys.push([k, JSON.parse(localStorage.getItem(k)).t]); } catch (e) {}
+        }
+      }
+      if (keys.length > 60) {
+        keys.sort((a,b) => a[1] - b[1]).slice(0, keys.length - 60)
+          .forEach(([k]) => localStorage.removeItem(k));
+      }
+    } catch (e) {}
+  }
+};
+
+/* ---------- 状态文本 ---------- */
+function statusTag(st, date) {
+  const t = st.type;
+  if (t.state === "pre")  return { cls: "", text: `${WEEK[new Date(new Date(date).getTime()+8*3600e3).getUTCDay()]} ${bjTime(date)} 开赛` };
+  if (t.state === "post") return { cls: "final", text: /postpon|cancel|suspend/i.test(t.name) ? "延期/取消" : (st.period > 4 ? `完赛 (${st.period-4}OT)` : "完赛") };
+  if (t.state === "in")   return { cls: "live", text: /halftime/i.test(t.name) ? "中场休息" : `第${st.period}节 ${st.displayClock}` };
+  return { cls: "", text: t.shortDetail || t.detail || "" };
+}
+
+/* ---------- 路由 ---------- */
+const app = $("#app");
+let autoTimer = null;
+function nav(hash) { location.hash = hash; }
+window.addEventListener("hashchange", render);
+
+async function render() {
+  clearInterval(autoTimer);
+  const h = location.hash || "#/d/" + bjToday();
+  const dm = h.match(/^#\/d\/(\d{4}-\d{2}-\d{2})$/);
+  const gm = h.match(/^#\/g\/(\d+)$/);
+  try {
+    if (gm) await renderGame(gm[1]);
+    else await renderList(dm ? dm[1] : bjToday());
+  } catch (e) {
+    app.innerHTML = `<div class="msg">加载失败：${esc(e.message || e)}<br><button onclick="render()">重试</button></div>`;
+  }
+}
+
+/* ---------- 列表页 ---------- */
+async function renderList(bjDate, force) {
+  const ed = espnDate(bjDate);
+  const cacheKey = "sb_" + ed;
+  let data = force ? null : Cache.get(cacheKey, isLiveDayCache(bjDate));
+  if (!data) { data = await getJSON(API_SB(ed)); Cache.set(cacheKey, data); }
+
+  let games = (data.events || []).slice()
+    .sort((a,b) => new Date(a.date) - new Date(b.date));
+  const hasLive = games.some(g => g.status.type.state === "in");
+
+  const listHTML = games.length ? games.map(g => {
+    const ev = evMeta(g); window._EV[g.id] = ev;
+    const home = ev.home, away = ev.away;
+    const row = (t, isWin, isLose) => `
+      <div class="row ${isWin?"win":""} ${isLose?"lose":""}">
+        ${t.team?.logo ? `<img class="logo" loading="lazy" src="${esc(t.team.logo)}" alt="">` : `<div class="no-logo"></div>`}
+        <div class="tname">${esc(teamCN(t.team?.abbreviation, t.team?.displayName))}<span class="rec">${esc(t.records?.[0]?.summary || "")}</span></div>
+        <div class="score">${esc(t.score ?? "")}</div>
+      </div>`;
+    const st = statusTag(g.status, g.date);
+    const winner = [home, away].filter(t => t.winner === true);
+    return `<div class="game" onclick="nav('#/g/${g.id}')">
+      ${row(away, away.winner, winner.length && !away.winner)}
+      ${row(home, home.winner, winner.length && !home.winner)}
+      <div class="gstatus"><span class="tag ${st.cls}">${esc(st.text)}</span><span class="arrow">查看数据 ›</span></div>
+    </div>`;
+  }).join("") : `<div class="msg">当天没有比赛</div>`;
+
+  app.innerHTML = `
+    <div class="datebar">
+      <button onclick="nav('#/d/${shiftDate(bjDate,-1)}')">‹ 前一天</button>
+      <div class="cur" onclick="$('#dateInput').showPicker?.() || $('#dateInput').click()">📅 ${fmtDateLabel(bjDate)}</div>
+      <input type="date" id="dateInput" value="${bjDate}" min="2020-12-01" max="${bjToday()}"
+             onchange="if(this.value) nav('#/d/'+this.value)">
+      <button onclick="nav('#/d/${shiftDate(bjDate,1)}')">后一天 ›</button>
+    </div>
+    <div style="text-align:right;margin-bottom:8px"><button style="border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer" onclick="renderList('${bjDate}', true)">刷新</button></div>
+    ${listHTML}
+    <div class="footer-tip">数据来自 ESPN · 比赛时间为北京时间 · 想看历史往回翻即可</div>`;
+
+  if (hasLive) {
+    autoTimer = setInterval(() => {
+      if (document.visibilityState === "visible") renderList(bjDate, true);
+      else clearInterval(autoTimer);
+    }, 45000);
+  }
+}
+
+function isLiveDayCache(bjDate) {
+  return bjDate >= shiftDate(bjToday(), -1) ? 2*60e3 : 12*3600e3;
+}
+
+function shiftDate(bj, n) {
+  return new Date(new Date(bj + "T00:00:00Z").getTime() + n*86400e3).toISOString().slice(0,10);
+}
+
+/* ---------- 详情页 ---------- */
+window._EV = {};
+
+function evMeta(ev) {
+  const c = ev.competitions[0];
+  const home = c.competitors.find(t => t.homeAway === "home") || c.competitors[0] || {};
+  const away = c.competitors.find(t => t.homeAway === "away") || c.competitors[1] || {};
+  return { home, away, date: ev.date, status: ev.status };
+}
+
+async function loadEventMeta(id, data) {
+  if (window._EV[id]) return window._EV[id];
+  const d = data.header?.competitions?.[0]?.date;
+  if (!d) return null;
+  const ed = new Date(new Date(d).getTime() - 5*3600e3).toISOString().slice(0,10).replace(/-/g,"");
+  let sb = Cache.get("sb_" + ed, 6*3600e3);
+  if (!sb) { sb = await getJSON(API_SB(ed)); Cache.set("sb_" + ed, sb); }
+  const ev = (sb.events || []).find(e => e.id === id);
+  if (!ev) return null;
+  const m = evMeta(ev); window._EV[id] = m; return m;
+}
+
+async function renderGame(id, force) {
+  let data = force ? null : Cache.get("bx_" + id, 60*60e3);
+  if (!data) { data = await getJSON(API_BX(id)); Cache.set("bx_" + id, data); }
+  const meta = await loadEventMeta(id, data);
+
+  const hc = data.header?.competitions?.[0];
+  let hcs = data.competition?.competitors?.filter(c => c.team) || [];
+  if (hcs.length < 2 && hc?.competitors?.length) hcs = hc.competitors;
+  let home = hcs.find(t => t.homeAway === "home") || hcs[0] || meta?.home || {};
+  let away = hcs.find(t => t.homeAway === "away") || hcs[1] || meta?.away || {};
+
+  // 补球队 logo（summary 的 competition/header 常缺 logo 字段）
+  const logoById = {};
+  (data.boxscore?.teams || []).forEach(t => { if (t.team?.id) logoById[t.team.id] = t.team.logo; });
+  if (meta) [meta.home, meta.away].forEach(t => { if (t?.team?.id && !logoById[t.team.id]) logoById[t.team.id] = t.team.logo; });
+  [home, away].forEach(t => { if (t?.team && !t.team.logo) t.team.logo = logoById[t.team.id]; });
+
+  const inProgress = hc?.status?.type?.state === "in";
+  const st = hc?.status || meta?.status || {};
+  const stTag = statusTag({ ...st, period: st.period ?? 0, displayClock: st.displayClock || "0:00" },
+    hc?.date || meta?.date || new Date().toISOString());
+
+  const pick = ls => ls && ls.some(x => x && x.value != null) ? ls : null;
+  const la = pick(away.linescores) || pick(meta?.away?.linescores) || [];
+  const lh = pick(home.linescores) || pick(meta?.home?.linescores) || [];
+
+  const dhTeam = t => `
+    <div class="dh-team">
+      ${t.team?.logo ? `<img class="dh-logo" loading="lazy" src="${esc(t.team.logo)}" alt="">` : ""}
+      <div class="name">${esc(teamCN(t.team?.abbreviation, t.team?.displayName))}</div>
+    </div>`;
+  const awayScore = away.score ?? meta?.away?.score ?? "";
+  const homeScore = home.score ?? meta?.home?.score ?? "";
+
+  app.innerHTML = `
+    <a class="back" href="javascript:history.length>1?history.back():nav('#/d/'+bjToday())">‹ 返回比分列表</a>
+    <div class="detail-head">
+      <div class="dh-vs">
+        ${dhTeam(away)}
+        <div class="dh-score">
+          <span class="${+awayScore > +homeScore ? "win":""}">${esc(awayScore)}</span>
+          <span class="${+homeScore > +awayScore ? "win":""}">${esc(homeScore)}</span>
+        </div>
+        ${dhTeam(home)}
+      </div>
+      <div class="dh-sub"><span class="tag ${stTag.cls}">${esc(stTag.text)}</span></div>
+      <div style="text-align:right;margin-top:8px"><button style="border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:3px 10px;font-size:12px;cursor:pointer" onclick="renderGame('${id}', true)">刷新数据</button></div>
+    </div>
+    ${quarterTable(la, lh, away, home)}
+    ${playerTabs(data.boxscore)}
+    ${teamStatsTable(data.boxscore)}
+    <div class="footer-tip">数据来自 ESPN 公开接口 · 仅供学习交流 · 未收录的球员显示英文名</div>`;
+
+  // 双队 Tab: 点击切换 + 左右滑动
+  const tabBtns = [...document.querySelectorAll(".tabbtn")];
+  const panes = [...document.querySelectorAll(".pane")];
+  if (tabBtns.length > 1) {
+    const setTab = i => {
+      tabBtns.forEach((b,j) => b.classList.toggle("active", i===j));
+      panes.forEach((p,j) => p.classList.toggle("active", i===j));
+    };
+    tabBtns.forEach((b,i) => b.onclick = () => setTab(i));
+    const wrap = document.querySelector(".panes");
+    let tx = null;
+    wrap.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, {passive:true});
+    wrap.addEventListener("touchend", e => {
+      if (tx === null) return;
+      const ts = e.target.closest(".tscroll");
+      if (ts && ts.scrollWidth > ts.clientWidth) { tx = null; return; }
+      const dx = e.changedTouches[0].clientX - tx; tx = null;
+      if (dx < -40) setTab(1); else if (dx > 40) setTab(0);
+    }, {passive:true});
+  }
+
+  if (inProgress) {
+    autoTimer = setInterval(() => {
+      if (document.visibilityState === "visible") renderGame(id, true);
+    }, 45000);
+  }
+}
+
+function quarterTable(la, lh, away, home) {
+  const n = Math.max(la.length, lh.length);
+  if (!n) return "";
+  const cols = [];
+  for (let i = 0; i < n; i++) cols.push(i < 4 ? `Q${i+1}` : `OT${i-3}`);
+  const sum = arr => arr.reduce((s,x) => s + (+x?.value || 0), 0);
+  const va = la.map(x => +x?.value || 0), vh = lh.map(x => +x?.value || 0);
+  const aTot = sum(la), hTot = sum(lh);
+  const q = (ls, i, win) => `<td${win ? ' class="qw"' : ""}>${esc(ls[i]?.displayValue ?? ls[i]?.value ?? "")}</td>`;
+  const tLogo = t => t?.team?.logo ? `<img class="tlogo" src="${esc(t.team.logo)}" alt="" loading="lazy">` : "";
+  return `<div class="section"><h3>分节比分</h3>
+    <table><thead><tr><th></th>${cols.map(c=>`<th>${c}</th>`).join("")}<th>总分</th></tr></thead>
+    <tbody>
+      <tr><td>${tLogo(away)}${esc(teamCN(away.team?.abbreviation, away.team?.displayName))}</td>${la.map((_,i)=>q(la,i,va[i]>vh[i])).join("")}<td class="${aTot>hTot?"qw":""}"><b>${aTot}</b></td></tr>
+      <tr><td>${tLogo(home)}${esc(teamCN(home.team?.abbreviation, home.team?.displayName))}</td>${lh.map((_,i)=>q(lh,i,vh[i]>va[i])).join("")}<td class="${hTot>aTot?"qw":""}"><b>${hTot}</b></td></tr>
+    </tbody></table></div>`;
+}
+
+function playerTable(p) {
+  const stat = p.statistics?.[0]; if (!stat) return "";
+  const labels = stat.labels || [];
+  const idx = Object.fromEntries(labels.map((l,i) => [l,i]));
+  const rows = (stat.athletes || []).map(a => {
+    const s = a.stats || [];
+    const min = s[idx["MIN"]] ?? "";
+    const isDnp = a.didNotPlay || !/^\d+(:\d+)?$/.test(String(min));
+    const en = a.athlete?.displayName || "";
+    const cn = pName(en);
+    const nameHtml = cn ? `${esc(cn)}<span class="en">${esc(en)}</span>` : esc(en);
+    if (isDnp) return `<tr><td colspan="${P_COLS.length+1}" class="dnp">${esc(cn || en)} — ${esc(min || "未出场")}</td></tr>`;
+    return `<tr>
+      <td>${a.starter ? `<span class="starter-dot"></span>` : ""}${nameHtml}</td>
+      ${P_COLS.map(([l]) => `<td>${esc(s[idx[l]] ?? "")}</td>`).join("")}
+    </tr>`;
+  }).join("");
+  const totals = stat.totals || [];
+  return `<div class="tscroll"><table><thead><tr><th>球员</th>${P_COLS.map(([,cn])=>`<th>${cn}</th>`).join("")}</tr></thead>
+    <tbody>${rows}
+      <tr class="total"><td>合计</td>${P_COLS.map(([l]) => {
+        let v = totals[labels.indexOf(l)];
+        if (l === "+/-") v = "";
+        return `<td>${esc(v ?? "")}</td>`;
+      }).join("")}</tr>
+    </tbody></table></div>`;
+}
+
+function playerTabs(box) {
+  const players = (box?.players || []).filter(p => p.statistics?.[0]);
+  if (!players.length) return "";
+  const tabs = players.length > 1 ? `<div class="tabs">${players.map((p,i) => `
+    <button class="tabbtn${i===0?" active":""}">
+      ${p.team?.logo ? `<img src="${esc(p.team.logo)}" alt="" loading="lazy">` : ""}
+      ${esc(teamCN(p.team?.abbreviation, p.team?.displayName))}
+    </button>`).join("")}</div>` : "";
+  const panes = players.map((p,i) => `<div class="pane${i===0?" active":""}">${playerTable(p)}</div>`).join("");
+  return `<div class="section">${tabs}<div class="panes">${panes}</div></div>`;
+}
+
+function teamStatsTable(box) {
+  const teams = box?.teams || [];
+  if (teams.length < 2) return "";
+  const get = (arr, label) => (arr.find(s => s.label === label) || {}).displayValue;
+  const rows = T_COLS.filter(([l]) => get(teams[0].statistics, l))
+    .map(([l, cn]) => `<tr><td>${esc(get(teams[0].statistics, l))}</td><td style="color:var(--muted)">${esc(cn)}</td><td>${esc(get(teams[1].statistics, l))}</td></tr>`);
+  if (!rows.length) return "";
+  const th = t => `${t?.team?.logo ? `<img class="tlogo" src="${esc(t.team.logo)}" alt="" loading="lazy">` : ""}${esc(teamCN(t?.team?.abbreviation))}`;
+  return `<div class="section"><h3>球队数据对比</h3>
+    <table><thead><tr><th>${th(teams[0])}</th><th>项目</th><th>${th(teams[1])}</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table></div>`;
+}
+
+/* ---------- 启动 ---------- */
+render();
+</script>
+</body>
+</html>
