@@ -32,7 +32,7 @@
 
 > ⚠️ 境内网络访问 GitHub Pages 可能不稳定，打不开请用方式二
 
-**[点此打开](https://你的用户名.github.io/light-nba/)**（部署后替换此链接）
+**[点此打开](https://github.com/wy314066603/light-nba/)**
 
 ### 方式二：下载文件（推荐境内用户）
 
